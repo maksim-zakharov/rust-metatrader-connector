@@ -1,9 +1,9 @@
 [package]
 name = "rust-metatrader-connector"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 rust-version = "1.75"
-description = "Rust client for MetaTrader 5 Web Terminal (binary WSS): AlfaForex, BCS Forex and compatible brokers"
+description = "Rust client for MetaTrader 5 Web Terminal (binary WSS); broker host is provided by the caller"
 license = "MIT"
 readme = "README.md"
 keywords = ["metatrader", "mt5", "forex", "trading", "websocket"]

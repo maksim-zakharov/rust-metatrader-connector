@@ -3,34 +3,31 @@
 //! ```bash
 //! cargo test --features live --test live_e2e -- --ignored --nocapture
 //! ```
+//!
+//! Нужны `MT5_WS_URL`, `MT5_ORIGIN`, `MT5_LOGIN`, `MT5_PASSWORD`.
 
 #![cfg(feature = "live")]
 
 use std::env;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rust_metatrader_connector::{BrokerPreset, Endpoint, Mt5Client, Mt5Config};
+use rust_metatrader_connector::{Endpoint, Mt5Client, Mt5Config};
 
 fn load_config() -> Option<Mt5Config> {
     let _ = dotenvy::dotenv();
     let login: u64 = env::var("MT5_LOGIN").ok()?.parse().ok()?;
     let password = env::var("MT5_PASSWORD").ok()?;
-    if password.trim().is_empty() || login == 0 {
+    let ws_url = env::var("MT5_WS_URL").ok()?;
+    let origin = env::var("MT5_ORIGIN").ok()?;
+    if password.trim().is_empty()
+        || login == 0
+        || ws_url.trim().is_empty()
+        || origin.trim().is_empty()
+    {
         return None;
     }
 
-    let mut cfg = if let Some(broker) = env::var("MT5_BROKER")
-        .ok()
-        .as_deref()
-        .and_then(BrokerPreset::parse)
-    {
-        Mt5Config::from_broker(broker, login, password)
-    } else if let (Ok(ws), Ok(origin)) = (env::var("MT5_WS_URL"), env::var("MT5_ORIGIN")) {
-        Mt5Config::custom(Endpoint { ws_url: ws, origin }, login, password)
-    } else {
-        Mt5Config::from_broker(BrokerPreset::AlfaForex, login, password)
-    };
-
+    let mut cfg = Mt5Config::new(Endpoint::new(ws_url, origin), login, password);
     if let Ok(cookie) = env::var("MT5_COOKIE") {
         cfg = cfg.with_cookie(cookie);
     }
@@ -48,10 +45,10 @@ fn now_sec() -> i64 {
 }
 
 #[tokio::test]
-#[ignore = "нужен .env с MT5_LOGIN/MT5_PASSWORD"]
+#[ignore = "нужен .env с MT5_WS_URL/MT5_ORIGIN/MT5_LOGIN/MT5_PASSWORD"]
 async fn live_get_symbols_symbol_candles_tickers() {
     let Some(cfg) = load_config() else {
-        panic!("задайте MT5_LOGIN и MT5_PASSWORD в .env");
+        panic!("задайте MT5_WS_URL, MT5_ORIGIN, MT5_LOGIN и MT5_PASSWORD в .env");
     };
     let _ = tracing_subscriber::fmt()
         .with_env_filter("rust_metatrader_connector=info")
@@ -63,7 +60,7 @@ async fn live_get_symbols_symbol_candles_tickers() {
     let symbols = client.symbols().await.expect("get symbols");
     assert!(
         !symbols.is_empty(),
-        "каталог символов пуст — проверьте брокер/логин"
+        "каталог символов пуст — проверьте хост/логин"
     );
     println!("symbols: {}", symbols.len());
 
@@ -92,7 +89,6 @@ async fn live_get_symbols_symbol_candles_tickers() {
     assert_eq!(tickers.len(), symbols.len());
     println!("tickers: {}", tickers.len());
 
-    // Подписка + короткий snapshot
     let mut rx = client
         .subscribe_quotes(&sample.symbol)
         .await

@@ -1,18 +1,10 @@
-//! Константы протокола MT5 Web Terminal и пресеты брокеров.
+//! Константы протокола MT5 Web Terminal.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-/// WSS AlfaForex.
-pub const ALFAFOREX_WS_URL: &str = "wss://trade.alfaforex.ru/terminal";
-/// Origin AlfaForex.
-pub const ALFAFOREX_ORIGIN: &str = "https://trade.alfaforex.ru";
-/// WSS BCS Forex.
-pub const BCSFOREX_WS_URL: &str = "wss://mt5.bcs-forex.ru/terminal";
-/// Origin BCS Forex.
-pub const BCSFOREX_ORIGIN: &str = "https://mt5.bcs-forex.ru";
-/// User-Agent как у браузера.
+/// User-Agent как у браузера (по умолчанию).
 pub const DEFAULT_USER_AGENT: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36";
 

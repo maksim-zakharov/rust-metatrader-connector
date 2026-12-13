@@ -1,6 +1,7 @@
 # rust-metatrader-connector — контекст для LLM
 
 Rust-клиент MetaTrader 5 Web Terminal (бинарный WSS): handshake/login, каталог, тики, история баров.
+Брокер-агностичный: `Endpoint { ws_url, origin }` задаёт вызывающий код (пресеты — на фронте).
 
 Источник протокола: `crypto-signals-bot/golang/internal/alfaforex` (зеркало `bcsforex`).
 

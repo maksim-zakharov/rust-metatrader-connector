@@ -1,52 +1,8 @@
-//! Конфиг и пресеты брокеров MT5 Web Terminal.
+//! Конфиг клиента MT5 Web Terminal (без знания о брокерах).
 
-use crate::constants::{
-    ALFAFOREX_ORIGIN, ALFAFOREX_WS_URL, BCSFOREX_ORIGIN, BCSFOREX_WS_URL, DEFAULT_USER_AGENT,
-};
+use crate::constants::DEFAULT_USER_AGENT;
 
-/// Предустановленный брокер (хост/origin).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BrokerPreset {
-    /// AlfaForex (`trade.alfaforex.ru`).
-    AlfaForex,
-    /// BCS Forex (`mt5.bcs-forex.ru`).
-    BcsForex,
-}
-
-impl BrokerPreset {
-    /// Разбор строки `alfa` / `alfaforex` / `bcs` / `bcsforex`.
-    pub fn parse(s: &str) -> Option<Self> {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "alfa" | "alfaforex" | "alfafx" => Some(Self::AlfaForex),
-            "bcs" | "bcsforex" | "bcsfx" => Some(Self::BcsForex),
-            _ => None,
-        }
-    }
-
-    /// Идентификатор для UI/API.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::AlfaForex => "alfaforex",
-            Self::BcsForex => "bcsforex",
-        }
-    }
-
-    /// Endpoint брокера.
-    pub fn endpoint(self) -> Endpoint {
-        match self {
-            Self::AlfaForex => Endpoint {
-                ws_url: ALFAFOREX_WS_URL.to_string(),
-                origin: ALFAFOREX_ORIGIN.to_string(),
-            },
-            Self::BcsForex => Endpoint {
-                ws_url: BCSFOREX_WS_URL.to_string(),
-                origin: BCSFOREX_ORIGIN.to_string(),
-            },
-        }
-    }
-}
-
-/// WSS URL + Origin.
+/// WSS URL + Origin (задаёт вызывающий код / фронт).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Endpoint {
     /// `wss://…/terminal`.
@@ -55,10 +11,20 @@ pub struct Endpoint {
     pub origin: String,
 }
 
+impl Endpoint {
+    /// Новый endpoint.
+    pub fn new(ws_url: impl Into<String>, origin: impl Into<String>) -> Self {
+        Self {
+            ws_url: ws_url.into(),
+            origin: origin.into(),
+        }
+    }
+}
+
 /// Конфигурация клиента.
 #[derive(Debug, Clone)]
 pub struct Mt5Config {
-    /// Endpoint брокера.
+    /// Endpoint терминала.
     pub endpoint: Endpoint,
     /// Номер счёта MT5.
     pub login: u64,
@@ -75,21 +41,8 @@ pub struct Mt5Config {
 }
 
 impl Mt5Config {
-    /// Конфиг из пресета + учётных данных.
-    pub fn from_broker(broker: BrokerPreset, login: u64, password: impl Into<String>) -> Self {
-        Self {
-            endpoint: broker.endpoint(),
-            login,
-            password: password.into(),
-            user_agent: DEFAULT_USER_AGENT.to_string(),
-            cookie: String::new(),
-            version: 0,
-            cid_seed: String::new(),
-        }
-    }
-
-    /// Произвольный endpoint.
-    pub fn custom(endpoint: Endpoint, login: u64, password: impl Into<String>) -> Self {
+    /// Конфиг: endpoint + учётные данные.
+    pub fn new(endpoint: Endpoint, login: u64, password: impl Into<String>) -> Self {
         Self {
             endpoint,
             login,
