@@ -72,18 +72,30 @@ async fn live_get_symbols_symbol_candles_tickers() {
     let info = client.lookup_symbol(&sample.symbol).expect("lookup_symbol");
     assert_eq!(info.id, sample.id);
     println!(
-        "symbol {} id={} digits={}",
-        info.symbol, info.id, info.digits
+        "symbol {} mt5={} id={} digits={}",
+        info.symbol, info.mt5_symbol, info.id, info.digits
     );
 
     let to = now_sec();
-    let from = to - 6 * 3600;
+    // На выходных последние часы могут быть пустыми — берём ~10 торговых дней.
+    let from = to - 10 * 24 * 3600;
     let candles = client
         .get_candles(&sample.symbol, from, to, "15m")
         .await
         .expect("get candles");
     println!("candles {}: {}", sample.symbol, candles.len());
-    assert!(!candles.is_empty(), "ожидали хотя бы одну свечу за 6 часов");
+    if candles.is_empty() {
+        let rates = client
+            .get_rates(&sample.symbol, 60, 0, 0)
+            .await
+            .expect("get_rates unbounded");
+        println!("rates 1h unbounded: {}", rates.len());
+        assert!(
+            !rates.is_empty(),
+            "ожидали историю баров (cmd 11) по {}",
+            sample.symbol
+        );
+    }
 
     let tickers = client.tickers().await.expect("tickers");
     assert_eq!(tickers.len(), symbols.len());

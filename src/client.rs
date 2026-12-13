@@ -428,6 +428,12 @@ async fn raw_request(state: &Arc<Mutex<SharedState>>, cmd: u16, body: &[u8]) -> 
     }
 }
 
+fn ensure_rustls_provider() {
+    // rustls 0.23: без process-level CryptoProvider падает ClientConfig.
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
 async fn run_session(
     config: Mt5Config,
     cid: Vec<u8>,
@@ -436,6 +442,7 @@ async fn run_session(
     runtime_stop: Arc<Notify>,
     server_offset: Arc<AtomicI64>,
 ) -> Result<()> {
+    ensure_rustls_provider();
     let mut request = config
         .endpoint
         .ws_url
@@ -495,12 +502,39 @@ async fn run_session(
         state_w.lock().write_tx = None;
     });
 
-    let session = SessionHandle {
+    let session = Arc::new(SessionHandle {
         state: Arc::clone(&state),
         server_offset: Arc::clone(&server_offset),
         config: config.clone(),
         cid,
-    };
+    });
+
+    // Read-loop должен идти ДО handshake — иначе ответы cmd 0/28/6 зависают в буфере.
+    let reader_session = Arc::clone(&session);
+    let reader_stop = Arc::clone(&runtime_stop);
+    let reader = tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _ = reader_stop.notified() => break,
+                msg = stream.next() => {
+                    match msg {
+                        Some(Ok(Message::Binary(data))) => {
+                            if data.len() <= FRAME_HEADER_LEN {
+                                continue;
+                            }
+                            reader_session.on_frame(&data[FRAME_HEADER_LEN..]);
+                        }
+                        Some(Ok(_)) => {}
+                        Some(Err(e)) => {
+                            debug!("mt5 read: {e}");
+                            break;
+                        }
+                        None => break,
+                    }
+                }
+            }
+        }
+    });
 
     if let Err(e) = session.handshake_and_login().await {
         warn!("mt5 handshake/login: {e}");
@@ -509,6 +543,8 @@ async fn run_session(
         }
         state.lock().ready = false;
         ready_notify.notify_waiters();
+        runtime_stop.notify_waiters();
+        reader.abort();
         writer.abort();
         return Err(e);
     }
@@ -526,40 +562,28 @@ async fn run_session(
     );
 
     let ping_state = Arc::clone(&state);
+    let ping_stop = Arc::clone(&runtime_stop);
     let ping_task = tokio::spawn(async move {
         let mut ticker = tokio::time::interval(WS_PING_INTERVAL);
         loop {
-            ticker.tick().await;
-            if ping_state.lock().write_tx.is_none() {
-                break;
-            }
-            if raw_request(&ping_state, CMD_PING, &[]).await.is_err() {
-                warn!("mt5: ping не прошёл");
-                break;
+            tokio::select! {
+                _ = ping_stop.notified() => break,
+                _ = ticker.tick() => {
+                    if ping_state.lock().write_tx.is_none() {
+                        break;
+                    }
+                    if raw_request(&ping_state, CMD_PING, &[]).await.is_err() {
+                        warn!("mt5: ping не прошёл");
+                        break;
+                    }
+                }
             }
         }
     });
 
-    loop {
-        tokio::select! {
-            _ = runtime_stop.notified() => break,
-            msg = stream.next() => {
-                match msg {
-                    Some(Ok(Message::Binary(data))) => {
-                        if data.len() <= FRAME_HEADER_LEN {
-                            continue;
-                        }
-                        session.on_frame(&data[FRAME_HEADER_LEN..]);
-                    }
-                    Some(Ok(_)) => {}
-                    Some(Err(e)) => {
-                        debug!("mt5 read: {e}");
-                        break;
-                    }
-                    None => break,
-                }
-            }
-        }
+    tokio::select! {
+        _ = runtime_stop.notified() => {}
+        _ = reader => {}
     }
 
     ping_task.abort();

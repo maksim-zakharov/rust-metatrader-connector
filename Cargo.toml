@@ -1,6 +1,6 @@
 [package]
 name = "rust-metatrader-connector"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 rust-version = "1.75"
 description = "Rust client for MetaTrader 5 Web Terminal (binary WSS); broker host is provided by the caller"
@@ -26,6 +26,7 @@ sha1 = "0.10"
 thiserror = "2"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tracing = "0.1"
 url = "2"
 
