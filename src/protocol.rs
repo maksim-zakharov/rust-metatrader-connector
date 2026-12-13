@@ -449,6 +449,70 @@ pub fn parse_login(body: &[u8]) -> Result<LoginResult> {
     })
 }
 
+/// Декод тела CMD_ACCOUNT (layout как в MT5 Web Terminal / broker-wire-webterm).
+///
+/// `login` и `server` — из конфига вызывающего; `server` используется, если кадр пуст.
+/// Короткое тело не ошибка: недостающие поля = 0 / пусто.
+pub fn parse_account(body: &[u8], login: u64, server: &str) -> crate::models::Account {
+    // u8 + i32 + i32 + f64 + f64 + w32 + u32 + u32 + w128 + u16 + w64 + w128 + i32 + u8
+    let mut o = 0usize;
+    let take = |o: &mut usize, n: usize| -> &[u8] {
+        let s = (*o).min(body.len());
+        *o = (*o + n).min(body.len());
+        &body[s..*o]
+    };
+    let f64_at = |b: &[u8]| -> f64 {
+        if b.len() < 8 {
+            return 0.0;
+        }
+        f64::from_le_bytes(b[..8].try_into().unwrap())
+    };
+    let u16_at = |b: &[u8]| -> u16 {
+        if b.len() < 2 {
+            return 0;
+        }
+        u16::from_le_bytes(b[..2].try_into().unwrap())
+    };
+    let i32_at = |b: &[u8]| -> i32 {
+        if b.len() < 4 {
+            return 0;
+        }
+        i32::from_le_bytes(b[..4].try_into().unwrap())
+    };
+
+    let _ = take(&mut o, 1);
+    let _ = take(&mut o, 4);
+    let _ = take(&mut o, 4);
+    let balance = f64_at(take(&mut o, 8));
+    let mut equity = f64_at(take(&mut o, 8));
+    let currency = decode_utf16_le(take(&mut o, 64));
+    let _ = take(&mut o, 4);
+    let _ = take(&mut o, 4);
+    let _ = take(&mut o, 256);
+    let leverage = u16_at(take(&mut o, 2));
+    let parsed_server = decode_utf16_le(take(&mut o, 128));
+    let _ = take(&mut o, 256);
+    let timezone_shift_seconds = i32_at(take(&mut o, 4)) as i64;
+    let daylight_mode = take(&mut o, 1).first().copied().unwrap_or(0);
+    if equity == 0.0 {
+        equity = balance;
+    }
+    crate::models::Account {
+        login,
+        balance,
+        equity,
+        currency,
+        server: if parsed_server.is_empty() {
+            server.to_string()
+        } else {
+            parsed_server
+        },
+        leverage,
+        timezone_shift_seconds,
+        daylight_mode,
+    }
+}
+
 /// [count][id...].
 pub fn build_id_list(ids: &[u32]) -> Vec<u8> {
     let mut b = Builder::new().u32(ids.len() as u32);
@@ -838,6 +902,40 @@ mod tests {
             u64::from_le_bytes(body[736..744].try_into().unwrap()),
             1100097657
         );
+    }
+
+    #[test]
+    fn parse_account_читает_balance_equity() {
+        // Минимальный кадр до leverage/server (offset 353+) — заполняем 744 байт.
+        let mut body = vec![0u8; 744];
+        // offset 9: balance, 17: equity
+        body[9..17].copy_from_slice(&12_345.67f64.to_le_bytes());
+        body[17..25].copy_from_slice(&12_400.0f64.to_le_bytes());
+        // currency UTF-16LE "USD" at 25..89
+        let usd: Vec<u8> = "USD"
+            .encode_utf16()
+            .flat_map(|u| u.to_le_bytes())
+            .collect();
+        body[25..25 + usd.len()].copy_from_slice(&usd);
+        // leverage at 353
+        body[353..355].copy_from_slice(&100u16.to_le_bytes());
+        // server UTF-16LE at 355..483
+        let srv: Vec<u8> = "Demo-Server"
+            .encode_utf16()
+            .flat_map(|u| u.to_le_bytes())
+            .collect();
+        body[355..355 + srv.len()].copy_from_slice(&srv);
+        // timezone at 739
+        body[739..743].copy_from_slice(&10_800i32.to_le_bytes());
+
+        let acc = parse_account(&body, 1100097657, "fallback");
+        assert_eq!(acc.login, 1100097657);
+        assert!((acc.balance - 12_345.67).abs() < 1e-9);
+        assert!((acc.equity - 12_400.0).abs() < 1e-9);
+        assert_eq!(acc.currency, "USD");
+        assert_eq!(acc.server, "Demo-Server");
+        assert_eq!(acc.leverage, 100);
+        assert_eq!(acc.timezone_shift_seconds, 10_800);
     }
 
     #[test]

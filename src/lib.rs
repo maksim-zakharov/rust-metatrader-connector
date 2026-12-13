@@ -24,5 +24,5 @@ pub use constants::{
 };
 pub use error::{Error, Result};
 pub use models::{
-    aggregate_candles, Candle, LiveCandle, Quote, SymbolInfo, SymbolSwap, TickerInfo,
+    aggregate_candles, Account, Candle, LiveCandle, Quote, SymbolInfo, SymbolSwap, TickerInfo,
 };

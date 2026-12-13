@@ -101,6 +101,30 @@ pub struct SymbolSwap {
     pub digits: i32,
 }
 
+/// Снимок счёта (CMD_ACCOUNT = 3).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Account {
+    /// Номер счёта (из конфига логина).
+    pub login: u64,
+    /// Balance.
+    pub balance: f64,
+    /// Equity (если 0 в кадре — = balance).
+    pub equity: f64,
+    /// Валюта депозита.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub currency: String,
+    /// Имя trade-server из кадра (или fallback).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub server: String,
+    /// Плечо 1:N.
+    pub leverage: u16,
+    /// Смещение серверного времени относительно UTC (сек).
+    pub timezone_shift_seconds: i64,
+    /// Флаг DST из кадра.
+    pub daylight_mode: u8,
+}
+
 /// Live-котировка.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
