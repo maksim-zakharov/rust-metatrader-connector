@@ -56,10 +56,31 @@ pub const CMD_SUBSCRIBE: u16 = 7;
 pub const CMD_TICK_EVENT: u16 = 8;
 /// История баров.
 pub const CMD_RATES: u16 = 11;
+/// Полная спецификация символа (свопы / контракт).
+pub const CMD_FULL_SYMBOLS: u16 = 18;
 /// Login.
 pub const CMD_LOGIN: u16 = 28;
 /// Keep-alive.
 pub const CMD_PING: u16 = 51;
+
+/// Размер записи full symbol (cmd 18), pymt5 FULL_SYMBOL_SCHEMA.
+pub const FULL_SYMBOL_RECORD_LEN: usize = 3068;
+/// Offset trade-blob внутри full symbol.
+pub const FULL_SYMBOL_TRADE_OFFSET: usize = 1536;
+/// Offset digits u32.
+pub const FULL_SYMBOL_DIGITS_OFFSET: usize = 1392;
+/// Offset point f64.
+pub const FULL_SYMBOL_POINT_OFFSET: usize = 1396;
+/// Offset contract_size f64.
+pub const FULL_SYMBOL_CONTRACT_OFFSET: usize = 1456;
+/// Offset currency_profit UTF-16LE (32 chars).
+pub const FULL_SYMBOL_CURRENCY_PROFIT_OFFSET: usize = 1308;
+/// Offset swap_mode внутри trade-blob.
+pub const TRADE_SWAP_MODE_OFFSET: usize = 540;
+/// Offset swap_long f64 внутри trade-blob.
+pub const TRADE_SWAP_LONG_OFFSET: usize = 544;
+/// Offset swap_short f64 внутри trade-blob.
+pub const TRADE_SWAP_SHORT_OFFSET: usize = 552;
 
 /// Флаг bid в тике.
 pub const TICK_FIELD_BID: u32 = 1;

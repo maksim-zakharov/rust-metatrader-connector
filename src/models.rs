@@ -74,6 +74,33 @@ pub struct TickerInfo {
     pub description: String,
 }
 
+/// Свопы символа (cmd 18 → trade config).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SymbolSwap {
+    /// Канонический символ.
+    pub symbol: String,
+    /// Сырой swap long из MT5.
+    pub swap_long_raw: f64,
+    /// Сырой swap short из MT5.
+    pub swap_short_raw: f64,
+    /// Режим расчёта (0=off, 1=points, 2..5=currency, 6..7=interest%).
+    pub swap_mode: u32,
+    /// Деньги за 1 лот / сутки (валюта прибыли) — long.
+    pub swap_long_per_lot: f64,
+    /// Деньги за 1 лот / сутки (валюта прибыли) — short.
+    pub swap_short_per_lot: f64,
+    /// Валюта прибыли символа.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub currency: String,
+    /// Point.
+    pub point: f64,
+    /// Contract size.
+    pub contract_size: f64,
+    /// Digits.
+    pub digits: i32,
+}
+
 /// Live-котировка.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]

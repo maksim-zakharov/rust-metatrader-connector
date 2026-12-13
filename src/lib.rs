@@ -23,4 +23,6 @@ pub use constants::{
     resolve_api_symbol, tf_key_from_minutes, DEFAULT_USER_AGENT,
 };
 pub use error::{Error, Result};
-pub use models::{aggregate_candles, Candle, LiveCandle, Quote, SymbolInfo, TickerInfo};
+pub use models::{
+    aggregate_candles, Candle, LiveCandle, Quote, SymbolInfo, SymbolSwap, TickerInfo,
+};

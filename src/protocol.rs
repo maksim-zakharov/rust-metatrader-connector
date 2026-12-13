@@ -3,12 +3,15 @@
 use rand::RngCore;
 
 use crate::constants::{
-    BAR_RECORD_LEN, CID_LEN, FRAME_HEADER_LEN, INNER_HEADER_LEN, PASSWORD_HASH_LEN,
-    SYMBOL_RECORD_LEN, TICK_RECORD_LEN, TOKEN_LEN,
+    BAR_RECORD_LEN, CID_LEN, FRAME_HEADER_LEN, FULL_SYMBOL_CONTRACT_OFFSET,
+    FULL_SYMBOL_CURRENCY_PROFIT_OFFSET, FULL_SYMBOL_DIGITS_OFFSET, FULL_SYMBOL_POINT_OFFSET,
+    FULL_SYMBOL_RECORD_LEN, FULL_SYMBOL_TRADE_OFFSET, INNER_HEADER_LEN, PASSWORD_HASH_LEN,
+    SYMBOL_RECORD_LEN, TICK_RECORD_LEN, TOKEN_LEN, TRADE_SWAP_LONG_OFFSET, TRADE_SWAP_MODE_OFFSET,
+    TRADE_SWAP_SHORT_OFFSET,
 };
 use crate::crypto::{hex_decode, hex_encode};
 use crate::error::{Error, Result};
-use crate::models::Candle;
+use crate::models::{Candle, SymbolSwap};
 
 /// Линейный сериализатор (Ac.serialize).
 #[derive(Debug, Default)]
@@ -552,6 +555,118 @@ pub fn parse_ticks(body: &[u8]) -> Vec<Tick> {
     out
 }
 
+fn read_f64_at(data: &[u8], offset: usize) -> Option<f64> {
+    let end = offset.checked_add(8)?;
+    if end > data.len() {
+        return None;
+    }
+    Some(f64::from_le_bytes(data[offset..end].try_into().ok()?))
+}
+
+fn read_u32_at(data: &[u8], offset: usize) -> Option<u32> {
+    let end = offset.checked_add(4)?;
+    if end > data.len() {
+        return None;
+    }
+    Some(u32::from_le_bytes(data[offset..end].try_into().ok()?))
+}
+
+fn read_str16_at(data: &[u8], offset: usize, byte_len: usize) -> String {
+    let end = offset.saturating_add(byte_len);
+    if end > data.len() {
+        return String::new();
+    }
+    decode_utf16_le(&data[offset..end])
+}
+
+/// Деньги за лот / сутки из сырого swap MT5.
+pub fn swap_money_per_lot(
+    mode: u32,
+    raw: f64,
+    point: f64,
+    contract_size: f64,
+    last_price: f64,
+) -> f64 {
+    if !raw.is_finite() {
+        return 0.0;
+    }
+    match mode {
+        0 => 0.0,
+        1 => {
+            // points
+            if point > 0.0 && contract_size > 0.0 {
+                raw * point * contract_size
+            } else {
+                raw
+            }
+        }
+        2 | 3 | 4 | 5 => raw, // currency units / lot
+        6 | 7 => {
+            // annual interest %
+            if last_price > 0.0 && contract_size > 0.0 {
+                last_price * contract_size * (raw / 100.0) / 365.0
+            } else {
+                raw
+            }
+        }
+        _ => raw,
+    }
+}
+
+/// Parse cmd 18 body → свопы (count=1, одна запись FULL_SYMBOL).
+pub fn parse_full_symbol_swap(
+    body: &[u8],
+    canonical: &str,
+    last_price: f64,
+) -> Result<SymbolSwap> {
+    if body.len() < 4 {
+        return Err(Error::protocol("full symbol: пустое тело"));
+    }
+    let count = u32::from_le_bytes(body[0..4].try_into().unwrap()) as usize;
+    if count == 0 {
+        return Err(Error::SymbolNotFound(canonical.to_string()));
+    }
+    if count != 1 || body.len() < 4 + FULL_SYMBOL_RECORD_LEN {
+        return Err(Error::protocol(format!(
+            "full symbol: count={count} len={}",
+            body.len()
+        )));
+    }
+    let rec = &body[4..4 + FULL_SYMBOL_RECORD_LEN];
+    let digits = read_u32_at(rec, FULL_SYMBOL_DIGITS_OFFSET).unwrap_or(0) as i32;
+    let point = read_f64_at(rec, FULL_SYMBOL_POINT_OFFSET).unwrap_or(0.0);
+    let contract_size = read_f64_at(rec, FULL_SYMBOL_CONTRACT_OFFSET).unwrap_or(0.0);
+    let currency = read_str16_at(rec, FULL_SYMBOL_CURRENCY_PROFIT_OFFSET, 64);
+    let trade = &rec[FULL_SYMBOL_TRADE_OFFSET..];
+    let swap_mode = read_u32_at(trade, TRADE_SWAP_MODE_OFFSET).unwrap_or(0);
+    let swap_long_raw = read_f64_at(trade, TRADE_SWAP_LONG_OFFSET).unwrap_or(0.0);
+    let swap_short_raw = read_f64_at(trade, TRADE_SWAP_SHORT_OFFSET).unwrap_or(0.0);
+    Ok(SymbolSwap {
+        symbol: canonical.to_string(),
+        swap_long_raw,
+        swap_short_raw,
+        swap_mode,
+        swap_long_per_lot: swap_money_per_lot(
+            swap_mode,
+            swap_long_raw,
+            point,
+            contract_size,
+            last_price,
+        ),
+        swap_short_per_lot: swap_money_per_lot(
+            swap_mode,
+            swap_short_raw,
+            point,
+            contract_size,
+            last_price,
+        ),
+        currency,
+        point,
+        contract_size,
+        digits,
+    })
+}
+
 /// Parse symbols cmd 6.
 pub fn parse_symbols_list(body: &[u8]) -> Result<Vec<crate::models::SymbolInfo>> {
     if body.len() < 4 {
@@ -881,5 +996,19 @@ mod tests {
         assert!((q.ask - 4288.07).abs() < 1e-9);
         let d = q.timestamp - now_ms;
         assert!(d > -2000 && d < 2000);
+    }
+
+    #[test]
+    fn swap_money_points_и_interest() {
+        // mode 1: points → money = raw * point * contract
+        let money = swap_money_per_lot(1, -3.0, 0.01, 100.0, 0.0);
+        assert!((money - (-3.0)).abs() < 1e-9);
+        // mode 2: currency as-is
+        assert!((swap_money_per_lot(2, -1.25, 0.01, 100.0, 2000.0) - (-1.25)).abs() < 1e-9);
+        // mode 6: annual % → daily
+        let interest = swap_money_per_lot(6, 5.0, 0.01, 100.0, 2000.0);
+        let expected = 2000.0 * 100.0 * (5.0 / 100.0) / 365.0;
+        assert!((interest - expected).abs() < 1e-9);
+        assert_eq!(swap_money_per_lot(0, 10.0, 0.01, 100.0, 1.0), 0.0);
     }
 }

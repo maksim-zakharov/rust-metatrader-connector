@@ -16,18 +16,18 @@ use tracing::{debug, info, warn};
 use crate::config::Mt5Config;
 use crate::constants::{
     canonical_symbol, nearest_supported_period, period_enum_from_minutes, period_minutes_from_tf,
-    resolve_api_symbol, tf_key_from_minutes, CMD_HANDSHAKE, CMD_LOGIN, CMD_PING, CMD_RATES,
-    CMD_SUBSCRIBE, CMD_SYMBOLS_LIST, CMD_TICK_EVENT, DEFAULT_SERVER_OFFSET_SEC, FRAME_HEADER_LEN,
-    WS_COMMAND_TIMEOUT, WS_PING_INTERVAL,
+    resolve_api_symbol, tf_key_from_minutes, CMD_FULL_SYMBOLS, CMD_HANDSHAKE, CMD_LOGIN, CMD_PING,
+    CMD_RATES, CMD_SUBSCRIBE, CMD_SYMBOLS_LIST, CMD_TICK_EVENT, DEFAULT_SERVER_OFFSET_SEC,
+    FRAME_HEADER_LEN, WS_COMMAND_TIMEOUT, WS_PING_INTERVAL,
 };
 use crate::crypto::{decrypt_aes_cbc, device_cid, encrypt_aes_cbc, static_key};
 use crate::error::{Error, Result};
-use crate::models::{aggregate_candles, Candle, Quote, SymbolInfo, TickerInfo};
+use crate::models::{aggregate_candles, Candle, Quote, SymbolInfo, SymbolSwap, TickerInfo};
 use crate::protocol::{
     build_handshake_body, build_id_list, build_inner, build_login_body, build_rates_body,
-    merge_tick_into_quote, pack_frame, parse_bars, parse_handshake, parse_login, parse_response,
-    parse_symbols_list, parse_ticks, price_scale, server_offset_from_tick, LoginParams, Response,
-    Tick,
+    merge_tick_into_quote, pack_frame, parse_bars, parse_full_symbol_swap, parse_handshake,
+    parse_login, parse_response, parse_symbols_list, parse_ticks, price_scale,
+    server_offset_from_tick, LoginParams, Response, Tick,
 };
 
 struct PendingReq {
@@ -156,6 +156,39 @@ impl Mt5Client {
     pub fn lookup_symbol(&self, symbol: &str) -> Option<SymbolInfo> {
         let key = resolve_api_symbol(symbol).to_ascii_uppercase();
         self.state.lock().symbols.get(&key).cloned()
+    }
+
+    /// Свопы символа через cmd 18 (full symbol → trade.swap_*).
+    pub async fn get_symbol_swap(&self, symbol: &str) -> Result<SymbolSwap> {
+        self.ensure_ready().await?;
+        let info = self
+            .lookup_symbol(symbol)
+            .ok_or_else(|| Error::SymbolNotFound(symbol.to_string()))?;
+        let last_price = self
+            .state
+            .lock()
+            .last_quotes
+            .get(&info.symbol)
+            .map(|q| {
+                if q.price > 0.0 {
+                    q.price
+                } else if q.last_price > 0.0 {
+                    q.last_price
+                } else if q.bid > 0.0 && q.ask > 0.0 {
+                    (q.bid + q.ask) / 2.0
+                } else {
+                    q.bid.max(q.ask)
+                }
+            })
+            .unwrap_or(0.0);
+        let mut body = Vec::with_capacity(8);
+        body.extend_from_slice(&1u32.to_le_bytes());
+        body.extend_from_slice(&info.id.to_le_bytes());
+        let resp = self.request(CMD_FULL_SYMBOLS, &body).await?;
+        if resp.code != 0 {
+            return Err(Error::protocol(format!("cmd 18 resCode={}", resp.code)));
+        }
+        parse_full_symbol_swap(&resp.body, &info.symbol, last_price)
     }
 
     /// История баров (from/to unix sec, 0 = без границы).
