@@ -1,0 +1,38 @@
+[package]
+name = "rust-metatrader-connector"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+description = "Rust client for MetaTrader 5 Web Terminal (binary WSS): AlfaForex, BCS Forex and compatible brokers"
+license = "MIT"
+readme = "README.md"
+keywords = ["metatrader", "mt5", "forex", "trading", "websocket"]
+categories = ["api-bindings", "asynchronous"]
+repository = "https://github.com/maksim-zakharov/rust-metatrader-connector"
+
+[features]
+default = []
+live = []
+
+[dependencies]
+aes = "0.8"
+cipher = "0.4"
+futures-util = "0.3"
+parking_lot = "0.12"
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.10"
+thiserror = "2"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+tracing = "0.1"
+url = "2"
+
+[dev-dependencies]
+dotenvy = "0.15"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time", "test-util"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[package.metadata.docs.rs]
+all-features = true
