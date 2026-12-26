@@ -19,10 +19,7 @@ Live e2e (нужен `.env` с `MT5_LOGIN` / `MT5_PASSWORD`):
 cargo test --features live --test live_e2e -- --ignored --nocapture
 ```
 
-## Publish
+## Публикация
 
-```bash
-# токен из .env (или rust-ctrader-connector/.env)
-set CARGO_REGISTRY_TOKEN=...
-cargo publish
-```
+Крейт внутренний: `publish = false`. На crates.io не публиковать.
+Потребители подключают его локальным `path` к соседнему репозиторию.

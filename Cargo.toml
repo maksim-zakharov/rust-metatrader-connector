@@ -9,6 +9,7 @@ readme = "README.md"
 keywords = ["metatrader", "mt5", "forex", "trading", "websocket"]
 categories = ["api-bindings", "asynchronous"]
 repository = "https://github.com/maksim-zakharov/rust-metatrader-connector"
+publish = false
 
 [features]
 default = []
@@ -34,6 +35,3 @@ url = "2"
 dotenvy = "0.15"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time", "test-util"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-
-[package.metadata.docs.rs]
-all-features = true
